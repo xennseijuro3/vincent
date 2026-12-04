@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="fil">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot Panel</title>
+<style>
+  /* ── Global tokens ── */
+  :root{
+    --bg:#eef1f6;--surface:#fff;--ink:#16202e;--muted:#5d6b7f;--line:#d6dce6;
+    --accent:#3b4cca;--accent-ink:#fff;--ok:#1f8a4c;--warn:#b7791f;--bad:#c0392b;
+  }
+  @media(prefers-color-scheme:dark){:root{
+    --bg:#0f1520;--surface:#18202e;--ink:#e8edf5;--muted:#93a1b6;--line:#2a3548;
+    --accent:#7b8cff;--accent-ink:#0f1520;--ok:#4cc38a;--warn:#e0a84a;--bad:#ff7a6b;
+  }}
+
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+  .hidden{display:none!important}
+  button,input,select,textarea{font:inherit;color:inherit}
+  input,select,textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+  textarea{resize:vertical;min-height:80px}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  button{padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer}
+  button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+  button.danger{color:var(--bad);border-color:var(--bad)}
+  button:disabled{opacity:.5;cursor:default}
+  h1,h2,h3{margin:0 0 10px;line-height:1.25}
+  h1{font-size:22px} h2{font-size:18px} h3{font-size:15px;color:var(--muted);font-weight:600}
+
+  /* ── App shell (unchanged) ── */
+  .app{display:grid;grid-template-columns:300px 1fr;min-height:100vh}
+  aside{background:var(--surface);border-right:1px solid var(--line);padding:20px;display:flex;flex-direction:column;gap:18px}
+  main{padding:24px;max-width:860px;width:100%}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .row>input,.row>select{flex:1;min-width:140px}
+  .badge{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+  .online .dot{background:var(--ok)} .connecting .dot,.reconnecting .dot{background:var(--warn)}
+  .err{color:var(--bad);font-size:13px;word-break:break-word}
+  .servers{display:flex;flex-direction:column;gap:6px}
+  .servers button{text-align:left;display:flex;justify-content:space-between;gap:8px}
+  .servers button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:14px 0 18px;overflow-x:auto}
+  .tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;white-space:nowrap}
+  .tabs button[aria-selected=true]{border-bottom-color:var(--accent);font-weight:600}
+  .panel>*+*{margin-top:12px}
+  .list{border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  .list .item{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:9px 12px}
+  .list .item+.item{border-top:1px solid var(--line)}
+  .muted{color:var(--muted)}
+  /* ── Token section ── */
+  .token-status-card{
+    display:flex;align-items:center;gap:10px;
+    background:color-mix(in srgb,var(--accent) 10%,var(--surface));
+    border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));
+    border-radius:10px;
+    padding:10px 12px;
+  }
+  .token-lock{font-size:20px;line-height:1}
+  .btn-action{
+    flex:1;padding:8px;border-radius:8px;font-weight:600;font-size:13px;
+    border:1px solid var(--line);background:var(--surface);cursor:pointer;
+    transition:background .15s,border-color .15s;
+  }
+  .btn-action:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 12%,var(--surface));border-color:var(--accent)}
+  .btn-action:disabled{opacity:.4;cursor:default}
+  .btn-replace{
+    padding:9px;border-radius:8px;font-weight:600;font-size:13px;
+    border:1.5px solid var(--accent);background:transparent;
+    color:var(--accent);cursor:pointer;transition:background .15s;
+  }
+  .btn-replace:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+  .btn-danger{
+    padding:9px;border-radius:8px;font-weight:600;font-size:13px;
+    border:1.5px solid var(--bad);background:transparent;
+    color:var(--bad);cursor:pointer;transition:background .15s;
+  }
+  .btn-danger:hover{background:color-mix(in srgb,var(--bad) 10%,transparent)}
+  #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;z-index:9}
+  @media(max-width:760px){.app{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line)}}
+
+  /* ══════════════════════════════════════════
+     SPACE LOGIN SCREEN
+  ══════════════════════════════════════════ */
+  .login-screen{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    min-height:100vh;
+    background:radial-gradient(ellipse at 20% 50%,#1a0a3c 0%,#0d0b2b 40%,#050818 100%);
+    overflow:hidden;
+    position:relative;
+  }
+
+  /* — Dense starfield — */
+  .login-screen::before{
+    content:'';
+    position:absolute;inset:0;
+    background-image:
+      radial-gradient(1px 1px at  4%  8%,#fff 0%,transparent 100%),
+      radial-gradient(1px 1px at  8% 92%,rgba(255,255,255,.8) 0%,transparent 100%),
+      radial-gradient(1.5px 1.5px at 13% 35%,#fff 0%,transparent 100%),
+      radial-gradient(1px 1px at 17% 70%,rgba(255,255,255,.7) 0%,transparent 100%),
+      radial-gradient(1px 1px at 21% 18%,rgba(255,255,255,.9) 0%,transparent 100%),
+      radial-gradient(2px 2px at 25% 55%,rgba(200,180,255,.9) 0%,transparent 100%),
+      radial-gradient(1px 1px at 29% 82%,rgba(255,255,255,.6) 0%,transparent 100%),
+      radial-gradient(1px 1px at 33%  3%,rgba(255,255,255,.75) 0%,transparent 100%),
+      radial-gradient(1px 1px at 37% 47%,rgba(255,255,255,.65) 0%,transparent 100%),
+      radial-gradient(1.5px 1.5px at 42% 25%,#fff 0%,transparent 100%),
+      radial-gradient(1px 1px at 46% 68%,rgba(255,255,255,.8) 0%,transparent 100%),
+      radial-gradient(1px 1px at 50% 90%,rgba(255,255,255,.55) 0%,transparent 100%),
+      radial-gradient(2px 2px at 54% 12%,rgba(180,200,255,.9) 0%,transparent 100%),
+      radial-gradient(1px 1px at 58% 42%,rgba(255,255,255,.7) 0%,transparent 100%),
+      radial-gradient(1px 1px at 62% 77%,rgba(255,255,255,.6) 0%,transparent 100%),
+      radial-gradient(1.5px 1.5px at 67% 30%,#fff 0%,transparent 100%),
+      radial-gradient(1px 1px at 71% 60%,rgba(255,255,255,.75) 0%,transparent 100%),
+      radial-gradient(1px 1px at 75%  5%,rgba(255,255,255,.85) 0%,transparent 100%),
+      radial-gradient(1px 1px at 79% 88%,rgba(255,255,255,.65) 0%,transparent 100%),
+      radial-gradient(2px 2px at 83% 22%,rgba(200,180,255,.8) 0%,transparent 100%),
+      radial-gradient(1px 1px at 87% 50%,rgba(255,255,255,.7) 0%,transparent 100%),
+      radial-gradient(1px 1px at 91% 72%,rgba(255,255,255,.6) 0%,transparent 100%),
+      radial-gradient(1.5px 1.5px at 95% 15%,#fff 0%,transparent 100%),
+      radial-gradient(1px 1px at 98% 95%,rgba(255,255,255,.75) 0%,transparent 100%);
+    pointer-events:none;
+    z-index:0;
+  }
+
+  /* — Big blue planet bottom-left — */
+  .login-screen::after{
+    content:'';
+    position:absolute;
+    left:-100px;bottom:-80px;
+    width:460px;height:460px;
+    border-radius:50%;
+    background:radial-gradient(circle at 36% 34%,#5aaaf0 0%,#2560b8 40%,#0e1f6e 75%,#060c2e 100%);
+    box-shadow:
+      inset -40px -28px 70px rgba(0,0,40,.75),
+      0 0 100px rgba(50,110,255,.3),
+      0 0 200px rgba(30,80,200,.15);
+    pointer-events:none;
+    z-index:0;
+  }
+
+  /* — Small purple moon — */
+  .login-planet-small{
+    position:absolute;
+    left:260px;bottom:220px;
+    width:110px;height:110px;
+    border-radius:50%;
+    background:radial-gradient(circle at 38% 34%,#b87fe8 0%,#6b35a8 50%,#2d0f55 100%);
+    box-shadow:
+      inset -14px -10px 32px rgba(0,0,30,.65),
+      0 0 50px rgba(140,70,220,.25);
+    pointer-events:none;
+    z-index:0;
+  }
+
+  /* — Tiny accent planet top-right — */
+  .login-planet-tiny{
+    position:absolute;
+    right:60px;top:60px;
+    width:55px;height:55px;
+    border-radius:50%;
+    background:radial-gradient(circle at 38% 34%,#f0a05a 0%,#b85820 55%,#4a1a06 100%);
+    box-shadow:
+      inset -6px -4px 16px rgba(0,0,20,.6),
+      0 0 30px rgba(200,110,40,.2);
+    pointer-events:none;
+    z-index:0;
+  }
+
+  /* — Shooting stars — */
+  .login-star{
+    position:absolute;
+    height:2px;
+    border-radius:2px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.95));
+    pointer-events:none;
+    z-index:0;
+  }
+  .login-star:nth-child(1){width:140px;left:15%;top:18%;transform:rotate(-28deg);animation:shoot 5s 0s ease-in-out infinite}
+  .login-star:nth-child(2){width:90px;left:60%;top:72%;transform:rotate(-22deg);animation:shoot 7s 2s ease-in-out infinite}
+  .login-star:nth-child(3){width:60px;left:80%;top:30%;transform:rotate(-32deg);animation:shoot 6s 3.5s ease-in-out infinite}
+
+  @keyframes shoot{
+    0%  {opacity:0;translate:-50px 0}
+    15% {opacity:1}
+    70% {opacity:1;translate:70px 0}
+    100%{opacity:0;translate:70px 0}
+  }
+
+  /* ── Centered glass card ── */
+  .login{
+    position:relative;
+    z-index:2;
+    width:min(440px,calc(100% - 32px));
+    display:flex;
+    flex-direction:column;
+    padding:44px 44px 36px;
+    background:rgba(255,255,255,.045);
+    backdrop-filter:blur(22px);
+    -webkit-backdrop-filter:blur(22px);
+    border:1px solid rgba(255,255,255,.12);
+    border-radius:24px;
+    box-shadow:
+      0 8px 60px rgba(0,0,0,.55),
+      0 0 0 1px rgba(255,255,255,.06) inset,
+      0 1px 0 rgba(255,255,255,.18) inset;
+    animation:cardIn .55s cubic-bezier(.22,1,.36,1) both;
+  }
+  @keyframes cardIn{
+    from{opacity:0;translate:0 28px;scale:.97}
+    to  {opacity:1;translate:0 0;scale:1}
+  }
+
+  /* Title */
+  .login-title{
+    color:#fff;
+    font-size:30px;
+    font-weight:800;
+    letter-spacing:2px;
+    text-align:center;
+    margin:0 0 6px;
+    text-shadow:0 0 40px rgba(160,120,255,.6);
+  }
+  .login-subtitle{
+    text-align:center;
+    color:rgba(255,255,255,.38);
+    font-size:13px;
+    margin:0 0 28px;
+    letter-spacing:.3px;
+  }
+
+  /* Tabs — pill switcher */
+  .login .tabs{
+    display:flex;
+    border:none;
+    background:rgba(0,0,0,.3);
+    border-radius:50px;
+    padding:4px;
+    margin:0 0 26px;
+    gap:0;
+  }
+  .login .tabs button{
+    flex:1;
+    border:none;
+    border-bottom:none;
+    border-radius:50px;
+    background:transparent;
+    color:rgba(255,255,255,.45);
+    font-weight:600;
+    font-size:13px;
+    padding:8px 0;
+    letter-spacing:.4px;
+    transition:background .22s,color .22s,box-shadow .22s;
+  }
+  .login .tabs button[aria-selected=true]{
+    background:linear-gradient(135deg,#7c4dff,#b06eff);
+    color:#fff;
+    box-shadow:0 2px 16px rgba(124,77,255,.5);
+  }
+
+  /* Input wrappers */
+  .login .input-wrap{
+    position:relative;
+    display:block;
+    margin-bottom:14px;
+  }
+  .login .input-wrap svg{
+    position:absolute;
+    left:16px;top:50%;transform:translateY(-50%);
+    width:17px;height:17px;
+    color:rgba(160,140,255,.6);
+    pointer-events:none;
+    transition:color .2s;
+  }
+  .login .input-wrap:focus-within svg{color:rgba(190,170,255,.9)}
+  .login .input-wrap input{
+    width:100%;
+    background:rgba(255,255,255,.07);
+    border:1.5px solid rgba(255,255,255,.12);
+    border-radius:14px;
+    color:#fff;
+    padding:14px 16px 14px 46px;
+    font-size:14px;
+    transition:border-color .2s,background .2s,box-shadow .2s;
+  }
+  .login .input-wrap input::placeholder{color:rgba(255,255,255,.35)}
+  .login .input-wrap input:focus{
+    outline:none;
+    border-color:rgba(160,120,255,.65);
+    background:rgba(255,255,255,.1);
+    box-shadow:0 0 0 3px rgba(124,77,255,.18);
+  }
+
+  /* Hint / error */
+  #authHint{color:rgba(255,255,255,.4);font-size:12px;margin:0 0 10px;line-height:1.5}
+  .err{color:#ff8fa3;font-size:13px;margin:0 0 8px;min-height:18px}
+
+  /* Primary CTA button */
+  .login button.primary{
+    width:100%;
+    padding:15px;
+    border-radius:50px;
+    border:none;
+    background:linear-gradient(135deg,#7c4dff 0%,#c06eff 100%);
+    color:#fff;
+    font-size:14px;
+    font-weight:700;
+    letter-spacing:1.5px;
+    text-transform:uppercase;
+    cursor:pointer;
+    position:relative;
+    overflow:hidden;
+    transition:transform .18s,box-shadow .18s;
+    box-shadow:0 4px 28px rgba(124,77,255,.55),0 1px 0 rgba(255,255,255,.18) inset;
+    margin-top:4px;
+  }
+  .login button.primary::before{
+    content:'';
+    position:absolute;inset:0;
+    background:linear-gradient(135deg,rgba(255,255,255,.18),transparent 60%);
+    pointer-events:none;
+  }
+  .login button.primary:hover{
+    transform:translateY(-2px);
+    box-shadow:0 8px 36px rgba(124,77,255,.7),0 1px 0 rgba(255,255,255,.2) inset;
+  }
+  .login button.primary:active{transform:translateY(0);box-shadow:0 2px 14px rgba(124,77,255,.4)}
+
+  /* Divider */
+  .login-divider{
+    display:flex;align-items:center;gap:12px;
+    margin:22px 0 16px;
+    color:rgba(255,255,255,.28);
+    font-size:12px;letter-spacing:.5px;
+  }
+  .login-divider::before,.login-divider::after{
+    content:'';flex:1;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.15),transparent);
+  }
+
+  /* Footer link */
+  .login-footer{
+    margin-top:20px;text-align:center;
+    color:rgba(255,255,255,.38);font-size:13px;
+  }
+  .login-footer a{
+    color:#b87fff;cursor:pointer;text-decoration:none;font-weight:700;
+    transition:color .15s,text-shadow .15s;
+  }
+  .login-footer a:hover{color:#d4aaff;text-shadow:0 0 12px rgba(180,130,255,.6)}
+
+  @media(max-width:500px){
+    .login{padding:32px 24px 28px}
+    .login-title{font-size:24px}
+    .login-screen::after{width:280px;height:280px;left:-70px;bottom:-50px}
+    .login-planet-small{left:160px;bottom:170px;width:75px;height:75px}
+    .login-planet-tiny{right:20px;top:20px;width:38px;height:38px}
+  }
+</style>
+</head>
+<body>
+
+<!-- ══ SPACE LOGIN SCREEN ══ -->
+<div id="loginScreen" class="login-screen hidden" aria-label="Login screen">
+
+  <!-- decorative elements -->
+  <div class="login-planet-small" aria-hidden="true"></div>
+  <div class="login-planet-tiny" aria-hidden="true"></div>
+  <div class="login-star" aria-hidden="true"></div>
+  <div class="login-star" aria-hidden="true"></div>
+  <div class="login-star" aria-hidden="true"></div>
+
+  <!-- centered glass card -->
+  <section id="login" class="login" aria-labelledby="loginHeading">
+    <h1 class="login-title" id="loginHeading">SIGN IN</h1>
+    <p class="login-subtitle">Welcome back, Commander</p>
+
+    <!-- pill tab switcher -->
+    <div class="tabs" role="tablist">
+      <button id="tabLogin" role="tab" aria-selected="true">Sign In</button>
+      <button id="tabRegister" role="tab" aria-selected="false">Create Account</button>
+    </div>
+
+    <!-- username -->
+    <label class="input-wrap" aria-label="Username">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+      <input id="user" placeholder="Username" autocomplete="username" autocapitalize="none" maxlength="20">
+    </label>
+
+    <!-- password -->
+    <label class="input-wrap" aria-label="Password">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+    </label>
+
+    <!-- repeat password (register only) -->
+    <label class="input-wrap hidden" aria-label="Repeat password">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <input id="pw2" type="password" placeholder="Repeat password" autocomplete="new-password">
+    </label>
+
+    <!-- invite (register only) -->
+    <label class="input-wrap hidden" aria-label="Invite code">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 7h3a5 5 0 0 1 0 10h-3"/><path d="M9 17H6a5 5 0 0 1 0-10h3"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+      <input id="invite" placeholder="Invite code" autocomplete="off">
+    </label>
+
+    <p id="authHint" class="hidden">
+      Username: 3-20 letters, numbers or underscore. Password: min 8 characters.
+    </p>
+    <div id="authErr" class="err" role="alert"></div>
+
+    <button class="primary" id="authBtn">Sign In</button>
+
+    <p class="login-footer">
+      Don't have an account? <a id="switchToRegister">Sign Up</a>
+    </p>
+  </section>
+</div>
+
+<div id="app" class="app hidden">
+  <aside>
+    <div>
+      <h1>Bot Panel</h1>
+      <div class="row" style="margin-bottom:10px">
+        <span id="whoami" class="muted" style="flex:1"></span>
+        <button id="logoutBtn">Logout</button>
+      </div>
+      <div id="statusBadge" class="badge"><span class="dot"></span><span id="statusText">offline</span></div>
+      <div id="botTag" class="muted"></div>
+      <div id="lastErr" class="err"></div>
+    </div>
+    <div>
+      <h3>Bot Token</h3>
+
+      <!-- shows when NO token is saved -->
+      <div id="tokenSetup">
+        <p class="muted" style="font-size:13px;margin:0 0 10px">
+          Walang saved token. I-paste ang iyong bot token para simulan.
+        </p>
+        <input id="token" type="password" placeholder="Paste bot token dito…" autocomplete="off" style="margin-bottom:8px">
+        <button class="primary" id="saveToken" style="width:100%">💾 Save &amp; Start Bot</button>
+        <div id="tokenErr" class="err" style="margin-top:6px"></div>
+      </div>
+
+      <!-- shows when token IS already saved -->
+      <div id="tokenSaved" class="hidden">
+        <div class="token-status-card">
+          <span class="token-lock">🔐</span>
+          <div>
+            <div style="color:#fff;font-weight:700;font-size:13px">Token saved</div>
+            <div style="color:rgba(255,255,255,.45);font-size:11px">Encrypted &amp; stored securely</div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px;gap:6px">
+          <button id="startBtn" class="btn-action">▶ Start</button>
+          <button id="stopBtn" class="btn-action">■ Stop</button>
+        </div>
+        <button id="replaceTokenBtn" class="btn-replace" style="margin-top:8px;width:100%">🔄 Replace Token</button>
+        <button id="forgetBtn" class="btn-danger" style="margin-top:6px;width:100%">🗑 Remove Token</button>
+      </div>
+
+      <!-- replace flow (hidden by default) -->
+      <div id="tokenReplace" class="hidden" style="margin-top:10px">
+        <input id="tokenNew" type="password" placeholder="Paste new token dito…" autocomplete="off" style="margin-bottom:8px">
+        <div class="row" style="gap:6px">
+          <button class="primary" id="saveNewToken" style="flex:1">✅ Save New Token</button>
+          <button id="cancelReplaceBtn" style="flex:0 0 auto">✕</button>
+        </div>
+        <div id="tokenReplaceErr" class="err" style="margin-top:6px"></div>
+      </div>
+    </div>
+    <div>
+      <h3>Mga server</h3>
+      <div id="servers" class="servers"></div>
+    </div>
+  </aside>
+
+  <main>
+    <div id="empty" class="muted">Ilagay ang token, tapos pumili ng server sa kaliwa.</div>
+    <div id="guildView" class="hidden">
+      <h2 id="guildName"></h2>
+      <div class="tabs" role="tablist" id="tabs"></div>
+      <div id="tabBody" class="panel"></div>
+    </div>
+  </main>
+</div>
+
+<div id="toast" class="hidden" role="status"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  kids.flat().forEach((k) => e.append(k));
+  return e;
+};
+let toastTimer;
+const toast = (msg) => { const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 3000); };
+
+async function api(p, method = 'GET', body) {
+  const r = await fetch('/api' + p, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && p !== '/login' && p !== '/register') { showLogin(); throw new Error('Kailangan Sign In.'); }
+  if (!r.ok) throw new Error(j.error || 'May error.');
+  return j;
+}
+const act = async (fn, okMsg) => { try { await fn(); if (okMsg) toast(okMsg); } catch (e) { toast(e.message); } };
+
+let mode = 'login', inviteRequired = false;
+function setMode(m) {
+  mode = m;
+  const reg = m === 'register';
+  $('#tabLogin').ariaSelected = String(!reg);
+  $('#tabRegister').ariaSelected = String(reg);
+  $('#pw2').closest('label').classList.toggle('hidden', !reg);
+  $('#invite').closest('label').classList.toggle('hidden', !reg || !inviteRequired);
+  $('#authHint').classList.toggle('hidden', !reg);
+  $('#authBtn').textContent = reg ? 'Create Account' : 'Sign In';
+  $('#pw').autocomplete = reg ? 'new-password' : 'current-password';
+  $('#authErr').textContent = '';
+  const subtitle = document.querySelector('.login-subtitle');
+  if (subtitle) subtitle.textContent = reg ? 'Join the adventure' : 'Welcome back, Commander';
+  const link = $('#switchToRegister');
+  if (link) { link.textContent = reg ? 'Sign In' : 'Sign Up'; link.onclick = () => setMode(reg ? 'login' : 'register'); }
+}
+$('#tabLogin').onclick = () => setMode('login');
+$('#tabRegister').onclick = () => setMode('register');
+$('#switchToRegister').onclick = () => setMode('register');
+
+function showLogin() {
+  currentGuild = null; gdata = null;
+  $('#guildView').classList.add('hidden'); $('#empty').classList.remove('hidden');
+  $('#app').classList.add('hidden'); $('#loginScreen').classList.remove('hidden');
+  fetch('/api/config').then((r) => r.json()).then((c) => { inviteRequired = c.inviteRequired; setMode(mode); }).catch(() => {});
+}
+$('#authBtn').onclick = async () => {
+  $('#authErr').textContent = '';
+  try {
+    const password = $('#pw').value;
+    if (mode === 'register' && password !== $('#pw2').value) throw new Error('Hindi magkatugma ang dalawang password.');
+    await api(mode === 'login' ? '/login' : '/register', 'POST', { username: $('#user').value.trim(), password, invite: $('#invite').value.trim() });
+    $('#pw').value = ''; $('#pw2').value = '';
+    await boot();
+  } catch (e) { $('#authErr').textContent = e.message; }
+};
+['#user', '#pw', '#pw2', '#invite'].forEach((id) => { $(id).onkeydown = (e) => { if (e.key === 'Enter') $('#authBtn').click(); }; });
+$('#token').onkeydown = (e) => { if (e.key === 'Enter') $('#saveToken').click(); };
+$('#tokenNew').onkeydown = (e) => { if (e.key === 'Enter') $('#saveNewToken').click(); };
+$('#logoutBtn').onclick = () => act(async () => { await api('/logout', 'POST'); showLogin(); });
+
+let state = { guilds: [] }, currentGuild = null, tab = 'send', gdata = null;
+
+async function refresh() {
+  state = await api('/state');
+  $('#statusBadge').className = 'badge ' + state.status;
+  $('#statusText').textContent = { online: 'Online', offline: 'Offline', connecting: 'Kumokonekta…', reconnecting: 'Nagre-reconnect…' }[state.status] || state.status;
+  $('#whoami').textContent = '@' + state.username;
+  $('#botTag').textContent = state.tag ? `${state.tag}` : '';
+  $('#lastErr').textContent = state.lastError || '';
+
+  // Token UI state
+  const hasToken = !!state.hasToken;
+  const isOnline = state.status === 'online';
+  const isOff    = state.status === 'offline';
+  $('#tokenSetup').classList.toggle('hidden', hasToken);
+  $('#tokenSaved').classList.toggle('hidden', !hasToken);
+  if (!hasToken) {
+    $('#tokenReplace').classList.add('hidden');
+    $('#tokenNew').value = '';
+  }
+  if (hasToken) {
+    $('#startBtn').disabled = isOnline;
+    $('#stopBtn').disabled  = isOff;
+  }
+
+  const box = $('#servers'); box.replaceChildren();
+  if (!state.guilds.length) box.append(el('span', { className: 'muted', textContent: 'Wala pa. I-invite ang bot sa server.' }));
+  state.guilds.forEach((g) => box.append(el('button', {
+    textContent: g.name, ariaPressed: String(g.id === currentGuild),
+    onclick: () => openGuild(g.id),
+  }, el('span', { className: 'muted', textContent: g.members }))));
+}
+
+$('#saveToken').onclick = async () => {
+  $('#tokenErr').textContent = '';
+  const t = $('#token').value.trim();
+  if (!t) { $('#tokenErr').textContent = 'I-paste muna ang token.'; return; }
+  await act(async () => {
+    await api('/token', 'POST', { token: t });
+    $('#token').value = '';
+    await refresh();
+  }, '✅ Token saved! Bot is now online.');
+};
+
+$('#saveNewToken').onclick = async () => {
+  $('#tokenReplaceErr').textContent = '';
+  const t = $('#tokenNew').value.trim();
+  if (!t) { $('#tokenReplaceErr').textContent = 'I-paste muna ang bagong token.'; return; }
+  await act(async () => {
+    await api('/token', 'POST', { token: t });
+    $('#tokenNew').value = '';
+    $('#tokenReplace').classList.add('hidden');
+    await refresh();
+  }, '✅ Token replaced! Bot restarted.');
+};
+
+$('#replaceTokenBtn').onclick = () => {
+  $('#tokenReplace').classList.remove('hidden');
+  $('#tokenNew').focus();
+};
+
+$('#cancelReplaceBtn').onclick = () => {
+  $('#tokenReplace').classList.add('hidden');
+  $('#tokenNew').value = '';
+  $('#tokenReplaceErr').textContent = '';
+};
+
+$('#startBtn').onclick = () => act(async () => { await api('/bot/start', 'POST'); await refresh(); }, '▶ Bot started.');
+$('#stopBtn').onclick  = () => act(async () => { await api('/bot/stop',  'POST'); await refresh(); }, '■ Bot stopped.');
+
+$('#forgetBtn').onclick = () => {
+  if (!confirm('Remove the saved token and stop the bot?')) return;
+  act(async () => {
+    await api('/token', 'DELETE');
+    currentGuild = null;
+    $('#guildView').classList.add('hidden');
+    $('#empty').classList.remove('hidden');
+    await refresh();
+  }, '🗑 Token removed.');
+};
+
+async function openGuild(id) {
+  currentGuild = id;
+  await act(async () => {
+    gdata = await api('/guild/' + id);
+    $('#empty').classList.add('hidden'); $('#guildView').classList.remove('hidden');
+    $('#guildName').textContent = state.guilds.find((g) => g.id === id).name;
+    await refresh(); renderTabs();
+  });
+}
+
+const TABS = { send: 'Magpadala', members: 'Members', rules: 'Auto-reply', welcome: 'Welcome' };
+function renderTabs() {
+  const t = $('#tabs'); t.replaceChildren();
+  Object.entries(TABS).forEach(([k, label]) => t.append(el('button', { textContent: label, role: 'tab', ariaSelected: String(k === tab), onclick: () => { tab = k; renderTabs(); } })));
+  const body = $('#tabBody'); body.replaceChildren(...({ send: viewSend, members: viewMembers, rules: viewRules, welcome: viewWelcome }[tab])());
+}
+const channelSelect = (value) => el('select', {}, el('option', { value: '', textContent: 'Pumili ng channel' }),
+  ...gdata.channels.map((c) => el('option', { value: c.id, textContent: '#' + c.name, selected: c.id === value })));
+
+function viewSend() {
+  const ch = channelSelect(''), msg = el('textarea', { placeholder: 'Mensahe…', maxLength: 2000 });
+  return [ch, msg, el('button', { className: 'primary', textContent: 'Ipadala', onclick: () => act(async () => { await api(`/guild/${currentGuild}/send`, 'POST', { channelId: ch.value, content: msg.value }); msg.value = ''; }, 'Naipadala.') })];
+}
+
+function viewMembers() {
+  const filter = el('input', { placeholder: 'Hanapin ang member…' });
+  const list = el('div', { className: 'list' });
+  const draw = () => {
+    list.replaceChildren();
+    const q = filter.value.toLowerCase();
+    gdata.members.filter((m) => !q || (m.name + m.tag).toLowerCase().includes(q)).forEach((m) => list.append(el('div', { className: 'item' },
+      el('span', {}, m.name + ' ', el('span', { className: 'muted', textContent: '@' + m.tag + (m.bot ? ' (bot)' : '') })),
+      el('span', { className: 'row' },
+        el('button', { textContent: 'Kick', onclick: () => confirm(`I-kick si ${m.name}?`) && act(async () => { await api(`/guild/${currentGuild}/kick`, 'POST', { userId: m.id }); await openGuild(currentGuild); }, 'Na-kick.') }),
+        el('button', { className: 'danger', textContent: 'Ban', onclick: () => confirm(`I-ban si ${m.name}?`) && act(async () => { await api(`/guild/${currentGuild}/ban`, 'POST', { userId: m.id }); await openGuild(currentGuild); }, 'Na-ban.') }),
+      ))));
+  };
+  filter.oninput = draw; draw();
+  return [el('p', { className: 'muted', textContent: 'Unang 100 members lang ang ipinapakita.' }), filter, list];
+}
+
+function viewRules() {
+  const rules = gdata.rules.map((r) => ({ ...r }));
+  const wrap = el('div', { className: 'panel' });
+  const draw = () => {
+    wrap.replaceChildren();
+    rules.forEach((r, i) => wrap.append(el('div', { className: 'row' },
+      el('input', { value: r.keyword, placeholder: 'Kapag may salitang…', oninput: (e) => (r.keyword = e.target.value) }),
+      el('input', { value: r.reply, placeholder: 'Sasagot ng…', oninput: (e) => (r.reply = e.target.value) }),
+      el('button', { className: 'danger', textContent: 'Alisin', onclick: () => { rules.splice(i, 1); draw(); } }))));
+    if (!rules.length) wrap.append(el('p', { className: 'muted', textContent: 'Wala pang rule. Magdagdag ng isa.' }));
+  };
+  draw();
+  return [wrap, el('div', { className: 'row' },
+    el('button', { textContent: 'Magdagdag ng rule', onclick: () => { rules.push({ keyword: '', reply: '' }); draw(); } }),
+    el('button', { className: 'primary', textContent: 'I-save', onclick: () => act(async () => { await api(`/guild/${currentGuild}/rules`, 'PUT', { rules }); gdata = await api('/guild/' + currentGuild); }, 'Na-save ang rules.') }))];
+}
+
+function viewWelcome() {
+  const ch = channelSelect(gdata.welcome.channelId);
+  const text = el('textarea', { value: gdata.welcome.text, placeholder: 'Hal. Welcome {user} sa {server}!' });
+  return [el('p', { className: 'muted', textContent: 'Gamitin ang {user} at {server}. Iwanang blangko ang mensahe para i-off.' }), ch, text,
+    el('button', { className: 'primary', textContent: 'I-save', onclick: () => act(async () => { await api(`/guild/${currentGuild}/welcome`, 'PUT', { channelId: ch.value, text: text.value }); }, 'Na-save.') })];
+}
+
+async function boot() {
+  try { await refresh(); } catch { return showLogin(); }
+  $('#loginScreen').classList.add('hidden'); $('#app').classList.remove('hidden');
+}
+boot();
+setInterval(() => { if (!$('#app').classList.contains('hidden')) refresh().catch(() => {}); }, 15000);
+</script>
+</body>
+</html>
